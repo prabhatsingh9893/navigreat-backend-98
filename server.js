@@ -496,7 +496,7 @@ app.post('/api/google-login', authLimiter, async (req, res) => {
 // 4. GET ALL MENTORS
 app.get('/api/mentors', cacheMiddleware(300), async (req, res) => {
     try {
-        const mentors = await User.find({ role: 'mentor' }).select('-password -email -meetingId -passcode -fcmToken');
+        const mentors = await User.find({ role: 'mentor' }).select('username image college branch role sessionFee averageRating sessionsCompleted about isVerified');
         res.json({ success: true, mentors });
     } catch (error) { res.status(500).json({ success: false, message: "Server Error" }); }
 });
