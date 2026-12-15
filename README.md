@@ -2,7 +2,7 @@
 
 REST + WebSocket API for **NaviGreat**, a mentorship platform that connects engineering students with verified seniors from IITs and NITs for 1-on-1 guidance, real-time chat and live sessions.
 
-**🔗 Live API:** [navigreat-backend-98.onrender.com](https://navigreat-backend-98.onrender.com) · **Frontend:** [navigreat-frontend-98](https://github.com/prabhatsingh9893/navigreat-frontend-98) · **Live app:** [navigreat98.vercel.app](https://navigreat98.vercel.app)
+**🔗 Live API:** [navigreat-backend-98.onrender.com](https://navigreat-backend-98.onrender.com) · **Frontend:** [navigreat-frontend-98](https://github.com/prabhatsingh9893/navigreat-frontend-98) · **Live app:** [NaviGreat](https://www.navigreat98.me/)
 
 ![Node.js](https://img.shields.io/badge/Node.js-18+-339933?logo=nodedotjs&logoColor=white)
 ![Express](https://img.shields.io/badge/Express-4-000000?logo=express&logoColor=white)
