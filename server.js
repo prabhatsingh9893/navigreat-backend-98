@@ -1,3 +1,4 @@
+const { mentorCards, thumbnail } = require('./utils/mentorCards');
 const chatHistory = require('./utils/chatHistory');
 require('dotenv').config({ override: true }); // 🔐 Secure Variables Load (Force File Override)
 const express = require('express');
@@ -498,9 +499,23 @@ app.post('/api/google-login', authLimiter, async (req, res) => {
 // 4. GET ALL MENTORS
 app.get('/api/mentors', cacheMiddleware(300), async (req, res) => {
     try {
-        const mentors = await User.find({ role: 'mentor' }).select('username image college branch role sessionFee averageRating sessionsCompleted about isVerified');
-        res.json({ success: true, mentors });
+        const mentors = await User.find({ role: 'mentor' }).select('username image college branch role sessionFee averageRating sessionsCompleted about isVerified').lean();
+        res.json({ success: true, mentors: req.query.view === 'cards' ? await mentorCards(mentors) : mentors });
     } catch (error) { res.status(500).json({ success: false, message: "Server Error" }); }
+});
+
+app.get('/api/mentors/:id/photo', async (req, res) => {
+    if (!mongoose.isValidObjectId(req.params.id)) return res.sendStatus(404);
+    try {
+        const mentor = await User.findOne({ _id: req.params.id, role: 'mentor' }).select('image').lean();
+        const photo = await thumbnail(mentor?.image);
+        if (!photo) return res.sendStatus(404);
+        res.set('Cache-Control', 'public, max-age=300');
+        res.set('Cross-Origin-Resource-Policy', 'cross-origin');
+        res.type(photo.type).send(photo.body);
+    } catch {
+        res.sendStatus(500);
+    }
 });
 
 // 4.1 PUBLIC PLATFORM STATS (real numbers for the homepage)

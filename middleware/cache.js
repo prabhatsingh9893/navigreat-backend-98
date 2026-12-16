@@ -35,6 +35,7 @@ const cacheMiddleware = (duration = 300) => (req, res, next) => {
 
 // Helper to manually clear cache (useful for future updates)
 const clearCache = (key) => {
+    if (key === '/api/mentors') cache.del('/api/mentors?view=cards');
     if (key) cache.del(key);
     else cache.flushAll();
 };
