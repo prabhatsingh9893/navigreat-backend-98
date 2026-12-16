@@ -448,14 +448,15 @@ app.post('/api/auth/forgot-password', authLimiter, async (req, res) => {
         if (!user) return res.status(404).json({ success: false, message: "User not found" });
 
         const resetToken = jwt.sign({ id: user._id }, JWT_SECRET, { expiresIn: '15m' });
-        const resetLink = `https://navigreat98.vercel.app/reset-password/${resetToken}`;
+        const resetLink = new URL(`/reset-password/${resetToken}`, process.env.FRONTEND_URL || 'https://www.navigreat98.me').href;
 
-        await sendEmail({
+        const sent = await sendEmail({
             to: email,
             subject: "Reset Password | Navigreat",
             html: `<h3>Reset Password</h3><p>Click <a href="${resetLink}">here</a> to reset your password.</p><p>Or copy: ${resetLink}</p><p>Valid for 15 mins.</p>`
         });
 
+        if (!sent) return res.status(503).json({ success: false, message: "Unable to send the reset email. Please try again later." });
         res.json({ success: true, message: "Reset link sent to email." });
     } catch (e) {
         console.error(e);
