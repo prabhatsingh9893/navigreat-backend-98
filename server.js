@@ -1,3 +1,4 @@
+const chatHistory = require('./utils/chatHistory');
 require('dotenv').config({ override: true }); // 🔐 Secure Variables Load (Force File Override)
 const express = require('express');
 const cors = require('cors');
@@ -228,6 +229,7 @@ app.use('/api/payment', paymentRoutes); // 💳 Paytm Payment Route Activation
 // ================= API ROUTES =================
 
 app.get('/', (req, res) => {
+    res.set('X-Chat-History', 'cursor-v1');
     const dbStatus = ['Disconnected', 'Connected', 'Connecting', 'Disconnecting'][mongoose.connection.readyState];
     res.send(`NaviGreat Backend is Running! 🚀 | MongoDB Status: ${dbStatus}`);
 });
@@ -806,31 +808,15 @@ app.get('/api/contacts', verifyToken, async (req, res) => {
         const userId = req.user.id;
         const myId = new mongoose.Types.ObjectId(userId);
 
-        // Find all messages where I am sender OR receiver
-        const messages = await Message.find({
-            $or: [{ sender: userId }, { receiver: userId }]
-        }).select('sender receiver');
-
-        const contactIds = new Set();
-        messages.forEach(m => {
-            const s = m.sender.toString();
-            const r = m.receiver.toString();
-            if (s !== userId) contactIds.add(s);
-            if (r !== userId) contactIds.add(r);
-        });
-
-        // Add Booking Contacts
-        if (req.user.role === 'mentor') {
-            const bookings = await Booking.find({ mentorId: userId }).select('studentId');
-            bookings.forEach(b => {
-                if (b.studentId) contactIds.add(b.studentId.toString());
-            });
-        } else {
-            const bookings = await Booking.find({ studentId: userId }).select('mentorId');
-            bookings.forEach(b => {
-                if (b.mentorId) contactIds.add(b.mentorId.toString());
-            });
-        }
+        const mentor = req.user.role === 'mentor';
+        const [sent, received, booked] = await Promise.all([
+            Message.distinct('receiver', { sender: myId }),
+            Message.distinct('sender', { receiver: myId }),
+            mentor ? Booking.distinct('studentId', { mentorId: myId })
+                   : Booking.distinct('mentorId', { studentId: myId })
+        ]);
+        const contactIds = new Set([...sent, ...received, ...booked].filter(Boolean).map(String));
+        contactIds.delete(String(myId));
 
         if (contactIds.size === 0) {
             return res.json({ success: true, contacts: [] });
@@ -947,20 +933,9 @@ app.get('/api/messages/:otherUserId', verifyToken, async (req, res) => {
         const myId = req.user.id;
         const otherId = req.params.otherUserId;
 
-        // Mark messages from otherId as READ
-        await Message.updateMany(
-            { sender: otherId, receiver: myId, read: false },
-            { $set: { read: true } }
-        );
-
-        const messages = await Message.find({
-            $or: [
-                { sender: myId, receiver: otherId },
-                { sender: otherId, receiver: myId }
-            ]
-        }).sort({ timestamp: 1 });
-
-        res.json({ success: true, messages });
+        const page = await chatHistory(Message, myId, otherId, req.query);
+        if (!page) return res.status(400).json({ success: false, message: 'Invalid cursor' });
+        res.json({ success: true, ...page });
     } catch (err) { res.status(500).json({ success: false, message: "Error fetching messages" }); }
 });
 
