@@ -408,7 +408,7 @@ app.post('/api/auth/register', authLimiter, upload.single('image'), [
             username,
             email,
             password: hashedPassword,
-            role: role || 'student',
+            role: role === 'mentor' ? 'mentor' : 'student',
             college,
             branch,
             image: imageUrl || '',
@@ -436,7 +436,7 @@ app.post('/api/login', authLimiter, async (req, res) => {
         const isMatch = await bcrypt.compare(password, user.password);
         if (!isMatch) return res.status(400).json({ success: false, message: "❌ Invalid Password!" });
 
-        const token = jwt.sign({ id: user._id, role: user.role }, JWT_SECRET); // ✅ Added role to token
+        const token = jwt.sign({ id: user._id, role: user.role, passwordLogin: true }, JWT_SECRET); // ✅ Added role to token
         res.json({ success: true, token, user: { ...user._doc }, message: "Login Successful!" });
     } catch (error) { res.status(500).json({ success: false, message: "Server Error" }); }
 });

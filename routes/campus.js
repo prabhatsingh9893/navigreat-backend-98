@@ -6,7 +6,7 @@ const ref = { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true 
 const define = (name, fields) => mongoose.model(name, new mongoose.Schema(fields, { timestamps: true }));
 const Buddy = define('CampusBuddy', { user: { ...ref, unique: true }, goal: String, time: String, intro: String });
 const Pair = define('CampusPair', { key: { type: String, unique: true }, from: ref, to: ref, accepted: Boolean });
-const Member = define('CampusMember', { key: { type: String, unique: true }, user: ref, room: String });
+const ids = require('./collegeIds');
 const Post = define('CampusPost', {
     room: { type: String, index: true }, author: ref, body: String, topic: String,
     reports: [mongoose.Schema.Types.ObjectId],
@@ -79,25 +79,11 @@ router.post('/buddies/:id', route(async ({ me, params, body }) => {
         await Pair.deleteOne({ key });
     }
 }));
-const roomKey = (uid,room) => uid + ':' + room;
+ids.register(router, { rooms, route, check, validId });
 async function canRead(uid, room) {
     if (room === 'ask') return;
-    check(rooms.includes(room) && await Member.exists({key:roomKey(uid,room)}), 'Join this community first.',403);
+    check(rooms.includes(room) && await ids.isMember(uid,room), 'Join this community first.',403);
 }
-router.get('/rooms', route(async ({ me }) => {
-    const [counts, mine] = await Promise.all([
-        Member.aggregate([{ $group:{_id:'$room', count:{$sum:1}} }]),
-        Member.distinct('room',{user:me._id})
-    ]);
-    return { rooms:rooms.map(name=>({ name, joined:mine.includes(name), count:counts.find(c=>c._id===name)?.count || 0 })) };
-}));
-router.put('/rooms', route(async ({ me, body }) => {
-    const { room, join } = body;
-    check(rooms.includes(room) && typeof join === 'boolean', 'Choose a college.');
-    const key = roomKey(me._id,room);
-    if (join) await Member.updateOne({ key }, { user:me._id, room }, { upsert:true });
-    else await Member.deleteOne({ key });
-}));
 router.get('/posts', route(async ({ me, query }) => {
     const room = query.room;
     await canRead(me._id,room);
