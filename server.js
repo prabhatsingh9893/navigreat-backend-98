@@ -1169,6 +1169,6 @@ io.on("connection", (socket) => {
 });
 
 // Server Start
-server.listen(PORT, () => {
+server.listen(Number(PORT), process.env.RENDER === 'true' ? '0.0.0.0' : undefined, () => {
     console.log(`🚀 Server running on Port: ${PORT}`);
 });

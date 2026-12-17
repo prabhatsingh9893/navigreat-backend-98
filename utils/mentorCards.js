@@ -1,4 +1,3 @@
-const sharp = require('sharp');
 // Keep the first visible portrait with the list on cold loads. Other images
 // can be fetched and cached separately as their cards approach the viewport.
 const supported = /^data:image\/(jpeg|png|webp|gif|avif);base64,/i;
@@ -27,6 +26,8 @@ async function thumbnail(image) {
     const original = portrait(image);
     if (!original || original.body.length < 32000 || original.type === 'image/gif') return original;
     try {
+        // A missing native image library should not prevent the API from booting.
+        const sharp = require('sharp');
         const body = await sharp(original.body, { limitInputPixels: 30000000 })
             .rotate().resize({ width: 720, height: 720, fit: 'inside', withoutEnlargement: true })
             .webp({ quality: 81 }).toBuffer();
