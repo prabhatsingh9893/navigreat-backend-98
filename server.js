@@ -441,18 +441,24 @@ app.post('/api/login', authLimiter, async (req, res) => {
 });
 
 // 2.5 FORGOT PASSWORD
+// Changing the password invalidates every outstanding reset link.
+const resetSecret = user => require('node:crypto').createHmac('sha256', JWT_SECRET)
+    .update('navigreat-reset:' + user._id + ':' + user.password).digest();
+
 app.post('/api/auth/forgot-password', authLimiter, async (req, res) => {
     try {
         const { email } = req.body;
         const user = await User.findOne({ email });
         if (!user) return res.status(404).json({ success: false, message: "User not found" });
 
-        const resetToken = jwt.sign({ id: user._id }, JWT_SECRET, { expiresIn: '15m' });
+        const resetToken = jwt.sign({ id: user._id }, resetSecret(user), { expiresIn: '15m', audience: 'password-reset' });
         const resetLink = new URL(`/reset-password/${resetToken}`, process.env.FRONTEND_URL || 'https://www.navigreat98.me').href;
 
         const sent = await sendEmail({
-            to: email,
+            to: user.email,
+            passwordReset: true,
             subject: "Reset Password | Navigreat",
+            text: `Reset your NaviGreat password within 15 minutes: ${resetLink}\nIf you did not request this, ignore this email.`,
             html: `<h3>Reset Password</h3><p>Click <a href="${resetLink}">here</a> to reset your password.</p><p>Or copy: ${resetLink}</p><p>Valid for 15 mins.</p>`
         });
 
@@ -468,13 +474,17 @@ app.post('/api/auth/forgot-password', authLimiter, async (req, res) => {
 app.post('/api/auth/reset-password', authLimiter, async (req, res) => {
     try {
         const { token, newPassword } = req.body;
-        const decoded = jwt.verify(token, JWT_SECRET);
-
-        const user = await User.findById(decoded.id);
-        if (!user) return res.status(404).json({ success: false, message: "User not found" });
-
-        user.password = await bcrypt.hash(newPassword, 10);
-        await user.save();
+        if (typeof newPassword !== 'string' || newPassword.length < 6) {
+            return res.status(400).json({ success: false, message: "Use at least 6 characters." });
+        }
+        const id = jwt.decode(token)?.id;
+        if (typeof id !== 'string' || !mongoose.isValidObjectId(id)) throw new Error('Invalid link');
+        const user = await User.findById(id).select('password');
+        if (!user) throw new Error('Invalid link');
+        jwt.verify(token, resetSecret(user), { algorithms: ['HS256'], audience: 'password-reset' });
+        const update = await User.updateOne({ _id: id, password: user.password },
+            { $set: { password: await bcrypt.hash(newPassword, 10) } });
+        if (update.modifiedCount !== 1) throw new Error('Expired link');
 
         res.json({ success: true, message: "Password updated! Please login." });
     } catch (e) {

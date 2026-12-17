@@ -1,6 +1,33 @@
 const nodemailer = require("nodemailer");
 
-const sendEmail = async ({ to, subject, text, html }) => {
+const sendEmail = async ({ to, subject, text, html, passwordReset = false }) => {
+    if (passwordReset && process.env.RESEND_API_KEY) {
+        try {
+            const response = await fetch('https://api.resend.com/emails', {
+                method: 'POST',
+                redirect: 'error',
+                signal: AbortSignal.timeout(15000),
+                headers: {
+                    Authorization: 'Bearer ' + process.env.RESEND_API_KEY,
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({
+                    from: 'NaviGreat <' + (process.env.RESET_FROM_EMAIL || 'no-reply@navigreat98.me') + '>',
+                    to: [to], subject, text, html
+                })
+            });
+            if (!response.ok) {
+                console.warn('Reset email rejected, HTTP', response.status);
+                return false;
+            }
+            const result = await response.json();
+            return typeof result.id === 'string' && result.id.length > 0;
+        } catch {
+            console.warn('Reset email provider unavailable');
+            return false;
+        }
+    }
+    if (passwordReset && process.env.RENDER === 'true') return false;
     if (!process.env.EMAIL_USER || !process.env.EMAIL_PASS) {
         console.warn("⚠️ Email Skipping: EMAIL_USER or EMAIL_PASS not set in .env");
         return;
