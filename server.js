@@ -192,6 +192,7 @@ const UserSchema = new mongoose.Schema({
     fcmToken: { type: String, default: '' } // 📲 Firebase Cloud Messaging Push Token
 }, { timestamps: true });
 const User = mongoose.models.User || mongoose.model('User', UserSchema);
+app.use('/api/navimatch', require('./routes/navimatch'));
 app.use('/api/navi', require('./routes/navi'));
 app.use('/api/campus', require('./routes/campus'));
 
