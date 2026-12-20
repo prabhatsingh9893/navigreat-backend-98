@@ -2,11 +2,27 @@ const express = require('express');
 if(require.main===module)require('dotenv').config({path:require('path').join(__dirname,'../.env')});
 const indiaSearch = require('../utils/indiaSearch');
 const router = express.Router();
-const boards = ['stripe','cloudflare','databricks','postman','verkada','mongodb','twilio','rubrik','okta','zscaler'];
-const sources = boards.map(id => ['https://boards-api.greenhouse.io/v1/boards/'+id+'/jobs',id]);
-for (const id of ['atlassian','meesho','razorpay','cognition','sarvam']) sources.push(['https://api.lever.co/v0/postings/'+id+'?mode=json',id]);
-for(const id of ['sarvam','composio','notion','ramp','perplexity','replit','supabase','elevenlabs'])sources.push(['https://api.ashbyhq.com/posting-api/job-board/'+id,id]);
+const boards = ['stripe','cloudflare','databricks','inmobi','razorpaysoftwareprivatelimited','verkada','mongodb','twilio','rubrik','okta','zscaler'];
+const sources = boards.map(id => ['https://boards-api.greenhouse.io/v1/boards/'+id+'/jobs',id==='razorpaysoftwareprivatelimited'?'Razorpay':id]);
+for (const id of ['paytm','meesho','cred']) sources.push(['https://api.lever.co/v0/postings/'+id+'?mode=json',id]);
+for(const id of ['cognition','sarvam','composio','notion','ramp','perplexity','replit','supabase','elevenlabs'])sources.push(['https://api.ashbyhq.com/posting-api/job-board/'+id,id]);
 const {details,checkLinks}=require('../utils/listingChecks');
+async function readBoard(url) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const res = await fetch(url, {signal: AbortSignal.timeout(attempt ? 6000 : 8500)});
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data) || Array.isArray(data?.jobs)) return data;
+        throw Error('Invalid board response');
+      }
+      if (res.status < 500) break;
+    } catch (err) {
+      if (attempt) throw err;
+    }
+  }
+  throw Error('Board unavailable');
+}
 function normalize(data,company) {
   const rows = Array.isArray(data)?data:data.jobs;
   return rows.flatMap(r=>{
@@ -50,9 +66,7 @@ let baseCursor;
 async function collect(){
   const search=indiaSearch();
   const responses=await Promise.allSettled(sources.map(async ([url,company])=>{
-    const res=await fetch(url,{signal:AbortSignal.timeout(8500)});
-    if(!res.ok)throw Error(String(res.status));
-    const data=await res.json();
+    const data=await readBoard(url);
     const jobs=normalize(data,company);
     if(url.startsWith('https://boards-api.greenhouse.io/')){
       // Fetch individual India descriptions instead of downloading full boards.
@@ -72,7 +86,7 @@ async function collect(){
   const unique=new Map();
   for(const job of ok.flatMap(r=>r.value))unique.set(job.url.split('?')[0]+(job.url.includes('gh_jid=')?job.url.split('gh_jid=')[1]:'') ,job);
   for(const job of india.jobs)unique.set(job.url,job);
-  cache={jobs:[...unique.values()],checked:ok.length+Number(india.status==='ok'),total:sources.length+Number(india.status!=='off'),jsearch:india.status,indiaCount:india.jobs.length,time:Date.now()};
+  cache={jobs:[...unique.values()],failedBoards:sources.filter((_,i)=>responses[i].status==="rejected").map(([,name])=>name),checked:ok.length+Number(india.status==='ok'),total:sources.length+Number(india.status!=='off'),jsearch:india.status,indiaCount:india.jobs.length,time:Date.now()};
   return cache;
 }
 router.get('/',async(req,res)=>{
