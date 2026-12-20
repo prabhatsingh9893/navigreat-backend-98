@@ -2,9 +2,6 @@ const router = require('express').Router();
 const User = require('mongoose').model('User');
 const model = 'gemini-3.5-flash-lite';
 const prompts = [
-  [/buddy|buddies|study partner|साथी/, 'Find Your Buddy mein goal aur availability choose karke profile publish karo. Phir request bhejo. Accept hone par Message option milega.', 'Find a buddy', '/buddies'],
-  [/anonymous|ask seniors|गुमनाम/, 'Ask Seniors mein topic select karke question post karo. Doosre users ko naam nahi dikhega. Identifying details share mat karna.', 'Ask seniors', '/ask-seniors'],
-  [/college id|communit|college group|कॉलेज आईडी/, 'College groups abhi available nahi hain. Study partner ke liye Find Your Buddy dekho. ID chat mein mat bhejna.', 'Find Your Buddy', '/buddies'],
   [/password|login|log in|sign in|पासवर्ड/, 'Sign in page par apna account kholo. Password yaad nahi hai toh Forgot password use karo. OTP ya password kabhi chat mein share mat karo.', 'Sign in', '/login'],
   [/become a mentor|mentor banna|mentor banu/, 'Mentor application mein college, branch aur experience add karo. Team profile review karegi.', 'Apply as mentor', '/become-mentor']
 ];

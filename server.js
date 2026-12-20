@@ -194,7 +194,6 @@ const UserSchema = new mongoose.Schema({
 const User = mongoose.models.User || mongoose.model('User', UserSchema);
 app.use('/api/navimatch', require('./routes/navimatch'));
 app.use('/api/navi', require('./routes/navi'));
-app.use('/api/campus', require('./routes/campus'));
 
 const ContactSchema = new mongoose.Schema({ name: String, email: String, message: String, date: { type: Date, default: Date.now } });
 const Contact = mongoose.models.Contact || mongoose.model('Contact', ContactSchema);
