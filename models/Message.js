@@ -30,12 +30,20 @@ const MessageSchema = new mongoose.Schema({
     },
     timestamp: { type: Date, default: Date.now },
     delivered: { type: Boolean, default: false },
-    read: { type: Boolean, default: false }
+    read: { type: Boolean, default: false },
+    mentorTrialSlot: Number,
+    requestId: String,
 });
 
 // 🚀 Performance Index
 MessageSchema.index({ sender: 1, receiver: 1, timestamp: 1, _id: 1 });
 MessageSchema.index({ receiver: 1, read: 1, timestamp: 1 }); // Optimize offline unread message queries
+MessageSchema.index({ sender: 1, mentorTrialSlot: 1 }, {
+    unique: true, partialFilterExpression: { mentorTrialSlot: { $exists: true } },
+});
+MessageSchema.index({ sender: 1, requestId: 1 }, {
+    unique: true, partialFilterExpression: { requestId: { $exists: true } },
+});
 
 module.exports = mongoose.model('Message', MessageSchema);
 

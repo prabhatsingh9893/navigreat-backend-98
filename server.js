@@ -11,6 +11,8 @@ const KJUR = require('jsrsasign');
 const http = require('http');
 const { Server } = require("socket.io");
 const Message = require('./models/Message');
+const { MENTOR_WORD_LIMIT, MENTOR_CHARACTER_LIMIT, validRequestId, saveTrialEntry, creditBalance } = require('./utils/freeTrial');
+const { testCheckoutEnabled, purchasedCredits } = require('./utils/creditPacks');
 const Review = require('./models/Review');
 const { body, validationResult } = require('express-validator'); // 🛡️ Validator
 const { cacheMiddleware, clearCache } = require('./middleware/cache'); // ⚡ Caching Middleware
@@ -193,6 +195,10 @@ const UserSchema = new mongoose.Schema({
 }, { timestamps: true });
 const User = mongoose.models.User || mongoose.model('User', UserSchema);
 app.use('/api/navimatch', require('./routes/navimatch'));
+app.use('/api/resume-reports', verifyToken, require('./routes/resumeReports'));
+if (testCheckoutEnabled()) {
+    app.use('/api/credit-checkout', verifyToken, require('./routes/creditCheckout'));
+}
 app.use('/api/navi', require('./routes/navi'));
 
 const ContactSchema = new mongoose.Schema({ name: String, email: String, message: String, date: { type: Date, default: Date.now } });
@@ -956,6 +962,24 @@ app.put('/api/messages/:senderId/read', verifyToken, async (req, res) => {
 });
 
 // 14. GET MESSAGES (Chat History) & MARK READ
+const mentorTrialOwner = sender => ({ sender, mentorTrialSlot: { $exists: true } });
+const mentorMessageBalance = async (sender, paid) => creditBalance(await Message.countDocuments(mentorTrialOwner(sender)), paid);
+
+app.get('/api/messages/trial/:recipientId', verifyToken, async (req, res) => {
+    if (!mongoose.isValidObjectId(req.params.recipientId)) return res.sendStatus(400);
+    try {
+        const recipient = await User.findById(req.params.recipientId).select('role');
+        if (!recipient) return res.sendStatus(404);
+        const limited = recipient.role === 'mentor';
+        const balance = limited
+            ? await mentorMessageBalance(req.user.id, await purchasedCredits(req.user.id, 'mentor-message'))
+            : { remaining: null, paidRemaining: 0 };
+        res.json({ limited, ...balance, checkoutAvailable: limited && testCheckoutEnabled(), wordLimit: MENTOR_WORD_LIMIT });
+    } catch {
+        res.sendStatus(503);
+    }
+});
+
 app.get('/api/messages/:otherUserId', verifyToken, async (req, res) => {
     try {
         const myId = req.user.id;
@@ -1063,12 +1087,24 @@ async function sendOfflineEmailAlert(receiverId) {
 // Helper: is a user currently connected on at least one socket?
 const isUserOnline = (userId) => onlineUsers.has(userId) && onlineUsers.get(userId).size > 0;
 
+io.use((socket, next) => {
+    try {
+        const identity = jwt.verify(socket.handshake.auth?.token, JWT_SECRET);
+        if (!mongoose.isValidObjectId(identity.id)) return next(new Error('Sign in required'));
+        socket.data.accountId = String(identity.id);
+        next();
+    } catch {
+        next(new Error('Sign in required'));
+    }
+});
+
 io.on("connection", (socket) => {
     console.log(`⚡ Socket Connected: ${socket.id}`);
 
     // 1️⃣ User Comes Online — track a SET of sockets per user (multi-tab / multi-device)
-    socket.on("register_user", (userId) => {
-        if (!userId) return;
+    socket.on("register_user", () => {
+        if (socket.userId) return;
+        const userId = socket.data.accountId;
         socket.userId = userId;
         socket.join(userId); // Personal Room
         const wasOffline = !isUserOnline(userId);
@@ -1092,19 +1128,43 @@ io.on("connection", (socket) => {
 
     // 2️⃣ Sending Messages — persists, then ACKs the sender for reliable delivery
     socket.on("send_message", async (data, ack) => {
+        const respond = typeof ack === 'function' ? ack : () => {};
         try {
-            const { sender, receiver, content, messageType, audioUrl, tempId } = data;
+            const sender = socket.data.accountId;
+            const { receiver, content, messageType = 'text', audioUrl, tempId } = data || {};
+            if (!mongoose.isValidObjectId(receiver) || receiver === sender ||
+                !['text', 'audio'].includes(messageType) || (messageType === 'text' && (typeof content !== 'string' || !content.trim()))) {
+                return respond({ success: false, error: 'Invalid message.' });
+            }
+            const recipient = await User.findById(receiver).select('role');
+            if (!recipient) return respond({ success: false, error: 'Recipient unavailable.' });
+            const limited = recipient.role === 'mentor';
             const receiverOnline = isUserOnline(receiver);
-
-            const newMessage = new Message({
+            const entry = {
                 sender,
                 receiver,
                 content: content || "",
-                messageType: messageType || 'text',
+                messageType,
                 audioUrl: audioUrl || "",
-                delivered: receiverOnline, // delivered the moment a live receiver socket exists
-            });
-            await newMessage.save();
+                delivered: receiverOnline,
+            };
+            let newMessage;
+            let balance;
+            if (limited) {
+                if (messageType !== 'text' || content.length > MENTOR_CHARACTER_LIMIT || content.trim().split(/\s+/u).length > MENTOR_WORD_LIMIT || !validRequestId(tempId)) {
+                    return respond({ success: false, error: 'Mentor messages must be text and at most 200 words and 3,000 characters.' });
+                }
+                entry.audioUrl = '';
+                const paid = await purchasedCredits(sender, 'mentor-message');
+                const { document, replay } = await saveTrialEntry(Message, { sender }, 'mentorTrialSlot', 'requestId', tempId, entry, paid);
+                balance = await mentorMessageBalance(sender, paid);
+                if (!document) return respond({ success: false, ...balance, error: 'No mentor message credits available.' });
+                if (String(document.receiver) !== receiver) return respond({ success: false, error: 'Invalid message retry.' });
+                newMessage = document;
+                if (replay) return respond({ success: true, message: newMessage, ...balance });
+            } else {
+                newMessage = await Message.create(entry);
+            }
 
             // Echo tempId so the sender can reconcile its optimistic bubble
             const payload = { ...newMessage.toObject(), tempId };
@@ -1114,7 +1174,7 @@ io.on("connection", (socket) => {
             io.to(sender).emit("receive_message", payload);
 
             // Reliable confirmation back to the sending socket
-            if (typeof ack === 'function') ack({ success: true, message: newMessage });
+            respond({ success: true, message: newMessage, ...balance });
 
             // Receiver offline → push notification + scheduled email
             if (!receiverOnline) {
@@ -1132,25 +1192,26 @@ io.on("connection", (socket) => {
             }
         } catch (err) {
             console.error("Message Error:", err);
-            if (typeof ack === 'function') ack({ success: false, error: err.message });
+            respond({ success: false, error: 'Could not send this message. Please retry.' });
         }
     });
 
     // 2.5 Delivery receipt — receiver's client confirms it received a message
-    socket.on("message_delivered", async ({ messageId, senderId }) => {
+    socket.on("message_delivered", async ({ messageId }) => {
         try {
             if (!messageId) return;
-            await Message.findByIdAndUpdate(messageId, { delivered: true });
-            if (senderId) io.to(senderId).emit("message_status", { messageId, status: 'delivered' });
+            const message = await Message.findOneAndUpdate({ _id: messageId, receiver: socket.data.accountId }, { delivered: true });
+            if (message) io.to(String(message.sender)).emit("message_status", { messageId, status: 'delivered' });
         } catch (err) {
             console.error("Delivered receipt error:", err);
         }
     });
 
     // 2.6 Read receipt — reader opened the conversation; tell the original sender live
-    socket.on("mark_read", async ({ senderId, readerId }) => {
+    socket.on("mark_read", async ({ senderId }) => {
         try {
-            if (!senderId || !readerId) return;
+            if (!senderId) return;
+            const readerId = socket.data.accountId;
             await Message.updateMany(
                 { sender: senderId, receiver: readerId, read: false },
                 { $set: { read: true, delivered: true } }
@@ -1181,6 +1242,7 @@ io.on("connection", (socket) => {
 });
 
 // Server Start
-server.listen(Number(PORT), process.env.RENDER === 'true' ? '0.0.0.0' : undefined, () => {
+const bindHost = testCheckoutEnabled() ? '127.0.0.1' : process.env.RENDER === 'true' ? '0.0.0.0' : undefined;
+server.listen(Number(PORT), bindHost, () => {
     console.log(`🚀 Server running on Port: ${PORT}`);
 });
