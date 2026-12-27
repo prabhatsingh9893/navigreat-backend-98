@@ -2,7 +2,8 @@ const hosts=new Set(['jobs.ashbyhq.com','jobs.lever.co','boards.greenhouse.io','
 function details(raw=''){
  const description=String(raw).replace(/&lt;/gi,'<').replace(/&gt;/gi,'>').replace(/<[^>]{1,400}>/g,' ').replace(/&nbsp;|\s+/g,' ').slice(0,14000)
  const warning=/\b(?:pay (?:a |the )?(?:registration|training|processing|application) fee|refundable (?:security )?deposit required|send (?:your )?otp)\b/i.test(description)
- return {description,warning}
+ const stipend=description.match(/\bstipend\s*[:–-]\s*((?:₹|INR\b|Rs\.?)\s*\d[\d,]*(?:\.\d{1,2})?(?:\s*(?:to|[–-])\s*(?:(?:₹|INR\b|Rs\.?)\s*)?\d[\d,]*(?:\.\d{1,2})?)?(?:\s*(?:\/|per\s+)\s*(?:month|week|day)\b)?)/i)?.[1]
+ return {description,warning,stipend}
 }
 async function checkLinks(jobs,request=fetch){
  // Never follow redirects or probe arbitrary URLs supplied by a listing.
@@ -19,7 +20,10 @@ async function checkLinks(jobs,request=fetch){
      try{
       const r=await request(u,{method:'HEAD',redirect:'manual',signal:AbortSignal.timeout(1800)})
       if([404,410].includes(r.status))continue
-      if(r.ok)link.reachable=true
+      if(r.ok){
+       link.reachable=true
+       link.checkedAt=Date.now()
+      }
      }catch{/* A timeout is not evidence that a position closed. */}
     }
     valid.push(link)
@@ -29,6 +33,7 @@ async function checkLinks(jobs,request=fetch){
    job.source=first?.name
    job.options=valid
    job.reachable=!!first?.reachable
+   job.checkedAt=first?.checkedAt
   }
  }
  await Promise.all(Array.from({length:4},worker))
