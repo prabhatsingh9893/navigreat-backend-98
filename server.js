@@ -1,5 +1,6 @@
 const { mentorCards, thumbnail } = require('./utils/mentorCards');
 const { mentorLinkedInProfile, normalizeLinkedInProfile } = require('./utils/mentorLinkedIn');
+const { publicMentorBio } = require('./utils/mentorBios');
 const chatHistory = require('./utils/chatHistory');
 require('dotenv').config({ override: true }); // 🔐 Secure Variables Load (Force File Override)
 const express = require('express');
@@ -630,6 +631,7 @@ app.get('/api/mentors/:id', cacheMiddleware(180), async (req, res) => {
         const mentor = await User.findById(req.params.id).select(selectFields).lean();
         if (!mentor) return res.status(404).json({ success: false, message: "Mentor not found" });
         mentor.linkedinUrl = mentorLinkedInProfile(mentor);
+        mentor.about = publicMentorBio(mentor);
         res.json({ success: true, mentor });
     } catch (error) { res.status(500).json({ success: false, message: "Server Error" }); }
 });
