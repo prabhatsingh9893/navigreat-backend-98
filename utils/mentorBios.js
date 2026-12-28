@@ -13,8 +13,20 @@ const bios = new Map([
         text: 'Atharva Karule studies Materials and Metallurgical Engineering at MANIT Bhopal and is involved with ISTE SC MANIT. He also builds small web projects with HTML, CSS, and JavaScript. Ask him what his branch covers, how technical clubs fit into college life, or how to start coding alongside a core engineering degree.',
     }],
     ['693a9122b6c23dd573da11ac', {
-        previous: 'my name is prabhat singh raj student of manit bhopal',
-        text: 'Prabhat Singh Raj studies Electrical Engineering at MANIT Bhopal and founded NaviGreat. He builds the platform alongside college to help students get practical guidance from seniors. Ask him about choosing an engineering branch, balancing technical projects with classes, or planning your first internship search.',
+        previous: ['my name is prabhat singh raj student of manit bhopal', 'Prabhat Singh Raj studies Electrical Engineering at MANIT Bhopal and founded NaviGreat. He builds the platform alongside college to help students get practical guidance from seniors. Ask him about choosing an engineering branch, balancing technical projects with classes, or planning your first internship search.'],
+        text: 'Prabhat Singh Raj is a pre-final-year Electrical Engineering student at MANIT Bhopal and the founder of NaviGreat. His experience spans railway industrial training and full-stack development, with interests in power systems and controls.\n\nAsk Prabhat about choosing an engineering branch, finding industrial training, or building software projects alongside a core engineering degree.',
+    }],
+    ['6957a958999f7da14b09f7a9', {
+        previous: 'Urbanist/ Transportation expertise.',
+        text: 'Bharat Bijarniya studies Planning at MANIT Bhopal, with interests in urban and transportation planning. His experience includes research and planning assignments with MNIT Jaipur, SPA Bhopal and Rewa Municipal Corporation.\n\nAsk Bharat what B.Plan coursework and studio projects involve, how to build a planning portfolio, or how to look for urban and transport planning internships.',
+    }],
+    ['6a2408414ffbecfe21546aa0', {
+        previous: 'Civil Engineering/Highway engineering expertise',
+        text: 'Ajay Sharma studies Civil Engineering at MANIT Bhopal, with an interest in highway engineering. He completed a summer research internship at MNIT Jaipur focused on construction materials and sustainable infrastructure.\n\nAsk Ajay how to choose a civil engineering project, get started with highway engineering, or prepare for a summer research internship.',
+    }],
+    ['6a3c1a264ffbecfe21547199', {
+        previous: '',
+        text: 'Harsh Patidar studies Chemical Engineering at MANIT Bhopal. During industrial training at IndianOil’s Panipat Refinery and Petrochemical Complex, he gained exposure to the purified terephthalic acid plant and how chemical engineering concepts apply in large-scale operations.\n\nAsk Harsh about core chemical engineering subjects, preparing for plant training, or looking for a first industrial internship.',
     }],
     ['6a34ed864ffbecfe21546c66', {
         previous: '',
@@ -29,7 +41,8 @@ const bios = new Map([
 function publicMentorBio(mentor) {
     const current = mentor.about ?? '';
     const editorial = mentor.role === 'mentor' ? bios.get(String(mentor._id)) : undefined;
-    return editorial && current.trim() === editorial.previous ? editorial.text : current;
+    if (!editorial || typeof current !== 'string') return current;
+    return [editorial.previous].flat().includes(current.trim()) ? editorial.text : current;
 }
 
 module.exports = { publicMentorBio };
