@@ -1,4 +1,5 @@
 const { mentorCards, thumbnail } = require('./utils/mentorCards');
+const { mentorLinkedInProfile, normalizeLinkedInProfile } = require('./utils/mentorLinkedIn');
 const chatHistory = require('./utils/chatHistory');
 require('dotenv').config({ override: true }); // 🔐 Secure Variables Load (Force File Override)
 const express = require('express');
@@ -194,6 +195,7 @@ const UserSchema = new mongoose.Schema({
     branch: { type: String, default: '' },
     image: { type: String, default: '' },
     about: { type: String, default: '' },
+    linkedinUrl: { type: String },
     meetingId: { type: String, default: '' }, // ✅ Added for Zoom
     passcode: { type: String, default: '' },   // ✅ Added for Zoom
     isVerified: { type: Boolean, default: false }, // ✅ Verification Status
@@ -625,8 +627,9 @@ app.get('/api/mentors/:id', cacheMiddleware(180), async (req, res) => {
             selectFields = '-password -email -meetingId -passcode -fcmToken';
         }
 
-        const mentor = await User.findById(req.params.id).select(selectFields);
+        const mentor = await User.findById(req.params.id).select(selectFields).lean();
         if (!mentor) return res.status(404).json({ success: false, message: "Mentor not found" });
+        mentor.linkedinUrl = mentorLinkedInProfile(mentor);
         res.json({ success: true, mentor });
     } catch (error) { res.status(500).json({ success: false, message: "Server Error" }); }
 });
@@ -640,10 +643,20 @@ app.put('/api/mentors/:id', verifyToken, async (req, res) => {
         }
 
         // 🔒 SECURITY: Prevent Role/Password updates via this route
-        const { username, about, college, branch, image, meetingId, passcode } = req.body;
+        const { username, about, college, branch, image, meetingId, passcode, linkedinUrl } = req.body;
 
         // Only allow these specific fields to be updated
         const updateData = { username, about, college, branch, image, meetingId, passcode };
+        if (linkedinUrl !== undefined) {
+            if (req.user.role !== 'mentor') {
+                return res.status(403).json({ success: false, message: 'Only mentors can add a public LinkedIn profile.' });
+            }
+            const profileUrl = normalizeLinkedInProfile(linkedinUrl);
+            if (profileUrl === null) {
+                return res.status(400).json({ success: false, message: 'Enter a LinkedIn profile URL, such as https://www.linkedin.com/in/your-name/.' });
+            }
+            updateData.linkedinUrl = profileUrl;
+        }
 
         // Remove undefined fields (in case frontend didn't send them)
         Object.keys(updateData).forEach(key => updateData[key] === undefined && delete updateData[key]);
