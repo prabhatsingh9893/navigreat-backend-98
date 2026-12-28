@@ -6,6 +6,8 @@ const cors = require('cors');
 const mongoose = require('mongoose');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
+const { initializeApp } = require('firebase-admin/app');
+const { getAuth } = require('firebase-admin/auth');
 const sendEmail = require('./utils/sendEmail');
 const KJUR = require('jsrsasign');
 const http = require('http');
@@ -121,6 +123,12 @@ const verifyToken = (req, res, next) => {
 mongoose.connect(process.env.MONGO_URI)
     .then(() => console.log("✅ MongoDB Connected Successfully!"))
     .catch(err => console.error("❌ MongoDB Connection Error:", err));
+
+// Token verification uses the web app's project ID and Google's public keys.
+const googleLoginAuth = getAuth(initializeApp(
+    { projectId: process.env.FIREBASE_PROJECT_ID || 'edumentor-auth-37712' },
+    'google-login'
+));
 
 // ================= FIREBASE ADMIN SETUP =================
 let firebaseAdminEnabled = false;
@@ -426,25 +434,35 @@ app.post('/api/auth/register', authLimiter, upload.single('image'), [
 
         await newUser.save();
         const token = jwt.sign({ id: newUser._id, role: newUser.role }, JWT_SECRET);
-        res.json({ success: true, message: "Registration Successful!", token, user: newUser });
+        res.json({ success: true, message: "Registration Successful!", token, user: signInProfile(newUser) });
     } catch (error) {
+        if (error.code === 11000) {
+            return res.status(400).json({ success: false, message: "An account already exists for this email." });
+        }
         console.error("Register Error:", error);
         res.status(500).json({ success: false, message: "Server Error" });
     }
 });
 
 // 2. LOGIN
+function signInProfile(user) {
+    const { password, fcmToken, ...profile } = user.toObject();
+    return profile;
+}
+
 app.post('/api/login', authLimiter, async (req, res) => {
     try {
-        const { email, password } = req.body;
+        const { email, password } = req.body || {};
+        if (typeof email !== 'string' || typeof password !== 'string' || !email.trim() || !password) {
+            return res.status(400).json({ success: false, message: "Enter your email and password." });
+        }
         const user = await User.findOne({ email });
-        if (!user) return res.status(400).json({ success: false, message: "❌ User not found!" });
-
-        const isMatch = await bcrypt.compare(password, user.password);
-        if (!isMatch) return res.status(400).json({ success: false, message: "❌ Invalid Password!" });
+        if (!user || !(await bcrypt.compare(password, user.password))) {
+            return res.status(401).json({ success: false, message: "Email or password is incorrect." });
+        }
 
         const token = jwt.sign({ id: user._id, role: user.role, passwordLogin: true }, JWT_SECRET); // ✅ Added role to token
-        res.json({ success: true, token, user: { ...user._doc }, message: "Login Successful!" });
+        res.json({ success: true, token, user: signInProfile(user), message: "Login Successful!" });
     } catch (error) { res.status(500).json({ success: false, message: "Server Error" }); }
 });
 
@@ -502,16 +520,45 @@ app.post('/api/auth/reset-password', authLimiter, async (req, res) => {
 
 // 3. GOOGLE LOGIN
 app.post('/api/google-login', authLimiter, async (req, res) => {
+    const { idToken } = req.body || {};
+    if (typeof idToken !== 'string' || !idToken.trim() || idToken.length > 8192) {
+        return res.status(401).json({ success: false, message: "Google sign-in verification is required." });
+    }
+
+    let identity;
     try {
-        const { username, email, image } = req.body;
+        identity = await googleLoginAuth.verifyIdToken(idToken);
+    } catch (error) {
+        if (error.code === 'auth/internal-error' || error.code === 'app/network-error') {
+            console.error("Firebase token verification unavailable:", error.code);
+            return res.status(503).json({ success: false, message: "Google sign-in is temporarily unavailable." });
+        }
+        return res.status(401).json({ success: false, message: "Google sign-in could not be verified. Please try again." });
+    }
+    if (identity.firebase?.sign_in_provider !== 'google.com' ||
+        identity.email_verified !== true || typeof identity.email !== 'string' || !identity.email.trim()) {
+        return res.status(403).json({ success: false, message: "Sign in with a verified Google account." });
+    }
+
+    try {
+        const email = identity.email;
         let user = await User.findOne({ email });
         if (!user) {
-            const hashedPassword = await bcrypt.hash(Math.random().toString(36).slice(-8), 10);
-            user = new User({ username, email, password: hashedPassword, role: 'student', image: image || '' });
-            await user.save();
+            const password = await bcrypt.hash(require('node:crypto').randomBytes(32).toString('hex'), 10);
+            const username = typeof identity.name === 'string' && identity.name.trim()
+                ? identity.name.trim().slice(0, 100) : email.split('@')[0];
+            const image = typeof identity.picture === 'string' && identity.picture.startsWith('https://')
+                ? identity.picture : '';
+            try {
+                user = await User.create({ username, email, password, role: 'student', image });
+            } catch (error) {
+                if (error.code !== 11000) throw error;
+                user = await User.findOne({ email });
+                if (!user) throw error;
+            }
         }
-        const token = jwt.sign({ id: user._id, role: user.role }, JWT_SECRET); // ✅ Added role to token
-        res.json({ success: true, token, user: { ...user._doc }, message: "Google Login Successful!" });
+        const token = jwt.sign({ id: user._id, role: user.role }, JWT_SECRET);
+        res.json({ success: true, token, user: signInProfile(user), message: "Google Login Successful!" });
     } catch (error) { res.status(500).json({ success: false, message: "Server Error" }); }
 });
 
