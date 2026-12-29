@@ -5,7 +5,9 @@ const SessionSchema = new mongoose.Schema({
   title: { type: String, required: true },
   startTime: { type: Date, required: true },
   endTime: { type: Date, required: true },
-  meetingLink: { type: String }, // Optional: Agar Zoom link future me save karna ho
+  meetingLink: { type: String, select: false },
+  capacity: { type: Number, min: 1, max: 300 },
+  registrations: { type: [mongoose.Schema.Types.ObjectId], default: undefined, select: false },
   status: { type: String, enum: ['scheduled', 'completed', 'cancelled'], default: 'scheduled' }
 }, { timestamps: true });
 

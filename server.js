@@ -361,13 +361,14 @@ app.get('/api/sessions/join/:mentorId', verifyToken, async (req, res) => {
 
         // 2. Otherwise, check if there is an active/live session scheduled right now
         const now = new Date();
-        const startBuffer = 15 * 60 * 1000; // 15 minutes early allowance
-        const endBuffer = 60 * 60 * 1000; // 60 minutes overrun allowance
+        const startBuffer = 10 * 60 * 1000;
 
         const activeSession = await Session.findOne({
             mentorId: mentorId,
+            capacity: { $exists: false },
+            status: { $nin: ['completed', 'cancelled'] },
             startTime: { $lte: new Date(now.getTime() + startBuffer) },
-            endTime: { $gte: new Date(now.getTime() - endBuffer) }
+            endTime: { $gt: now }
         });
 
         if (!activeSession) {
