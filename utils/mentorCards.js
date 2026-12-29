@@ -1,9 +1,12 @@
+const { mentorLinkedInProfile } = require('./mentorLinkedIn');
+
 // Keep the first visible portrait with the list on cold loads. Other images
 // can be fetched and cached separately as their cards approach the viewport.
 const supported = /^data:image\/(jpeg|png|webp|gif|avif);base64,/i;
 
 async function mentorCards(mentors) {
-    return Promise.all(mentors.map(async (mentor, index) => {
+    return Promise.all(mentors.map(async (record, index) => {
+        const mentor = { ...record, linkedinUrl: mentorLinkedInProfile(record) };
         const image = mentor.image;
         if (!supported.test(image)) return mentor;
         if (index === 0) {

@@ -568,8 +568,10 @@ app.post('/api/google-login', authLimiter, async (req, res) => {
 // 4. GET ALL MENTORS
 app.get('/api/mentors', cacheMiddleware(300), async (req, res) => {
     try {
-        const mentors = await User.find({ role: 'mentor' }).select('username image college branch role sessionFee averageRating sessionsCompleted about isVerified').lean();
-        res.json({ success: true, mentors: req.query.view === 'cards' ? await mentorCards(mentors) : mentors });
+        const cards = req.query.view === 'cards';
+        const fields = 'username image college branch role sessionFee averageRating sessionsCompleted about isVerified';
+        const mentors = await User.find({ role: 'mentor' }).select(cards ? `${fields} linkedinUrl` : fields).lean();
+        res.json({ success: true, mentors: cards ? await mentorCards(mentors) : mentors });
     } catch (error) { res.status(500).json({ success: false, message: "Server Error" }); }
 });
 
