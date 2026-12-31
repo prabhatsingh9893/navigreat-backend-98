@@ -1,4 +1,4 @@
-const { mentorCards, thumbnail } = require('./utils/mentorCards');
+const { loadMentorDirectory, loadMentorPhoto } = require('./utils/mentorCards');
 const { mentorLinkedInProfile, normalizeLinkedInProfile } = require('./utils/mentorLinkedIn');
 const { publicMentorBio } = require('./utils/mentorBios');
 const chatHistory = require('./utils/chatHistory');
@@ -567,20 +567,19 @@ app.post('/api/google-login', authLimiter, async (req, res) => {
 });
 
 // 4. GET ALL MENTORS
-app.get('/api/mentors', cacheMiddleware(300), async (req, res) => {
+app.get('/api/mentors', cacheMiddleware(300, req =>
+    req.query.view === 'cards' ? '/api/mentors?view=cards' : '/api/mentors'
+), async (req, res) => {
     try {
-        const cards = req.query.view === 'cards';
-        const fields = 'username image college branch role sessionFee averageRating sessionsCompleted about isVerified';
-        const mentors = await User.find({ role: 'mentor' }).select(cards ? `${fields} linkedinUrl` : fields).lean();
-        res.json({ success: true, mentors: cards ? await mentorCards(mentors) : mentors });
+        const mentors = await loadMentorDirectory(User, req.query.view === 'cards');
+        res.json({ success: true, mentors });
     } catch (error) { res.status(500).json({ success: false, message: "Server Error" }); }
 });
 
 app.get('/api/mentors/:id/photo', async (req, res) => {
     if (!mongoose.isValidObjectId(req.params.id)) return res.sendStatus(404);
     try {
-        const mentor = await User.findOne({ _id: req.params.id, role: 'mentor' }).select('image').lean();
-        const photo = await thumbnail(mentor?.image);
+        const photo = await loadMentorPhoto(User, req.params.id.toLowerCase());
         if (!photo) return res.sendStatus(404);
         res.set('Cache-Control', 'public, max-age=300');
         res.set('Cross-Origin-Resource-Policy', 'cross-origin');
@@ -607,7 +606,7 @@ app.get('/api/stats', cacheMiddleware(300), async (req, res) => {
 });
 
 // 5. GET SINGLE MENTOR
-app.get('/api/mentors/:id', cacheMiddleware(180), async (req, res) => {
+app.get('/api/mentors/:id', async (req, res) => {
     try {
         if (!mongoose.Types.ObjectId.isValid(req.params.id)) return res.status(400).json({ success: false, message: "Invalid ID" });
         

@@ -1,22 +1,51 @@
 const { mentorLinkedInProfile } = require('./mentorLinkedIn');
 
-// Keep the first visible portrait with the list on cold loads. Other images
-// can be fetched and cached separately as their cards approach the viewport.
 const supported = /^data:image\/(jpeg|png|webp|gif|avif);base64,/i;
+const activePhotos = new Map();
+const fields = {
+    username: 1, college: 1, branch: 1, role: 1, sessionFee: 1,
+    averageRating: 1, sessionsCompleted: 1, about: 1, isVerified: 1,
+};
 
-async function mentorCards(mentors) {
-    return Promise.all(mentors.map(async (record, index) => {
-        const mentor = { ...record, linkedinUrl: mentorLinkedInProfile(record) };
-        const image = mentor.image;
-        if (!supported.test(image)) return mentor;
-        if (index === 0) {
-            const thumb = await thumbnail(image);
-            if (thumb && thumb.body.length < 90000) {
-                return { ...mentor, image: 'data:' + thumb.type + ';base64,' + thumb.body.toString('base64') };
-            }
-        }
-        return { ...mentor, image: '/mentors/' + mentor._id + '/photo' };
-    }));
+async function loadMentorDirectory(User, cards) {
+    const apiBase = (process.env.PUBLIC_API_BASE_URL || 'https://navigreat-backend-98.onrender.com/api').replace(/\/$/, '');
+    const photoPrefix = cards ? '/mentors/' : apiBase + '/mentors/';
+    const mentors = await User.aggregate([
+        { $match: { role: 'mentor' } },
+        { $project: {
+            ...fields,
+            ...(cards && { linkedinUrl: 1 }),
+            // Keep existing URL images. Convert embedded portraits inside MongoDB.
+            image: { $switch: {
+                branches: [
+                    {
+                        case: { $regexMatch: { input: { $ifNull: ['$image', ''] }, regex: supported } },
+                        then: { $concat: [photoPrefix, { $toString: '$_id' }, '/photo'] },
+                    },
+                    {
+                        case: { $regexMatch: { input: { $ifNull: ['$image', ''] }, regex: /^data:/i } },
+                        then: '',
+                    },
+                ],
+                default: '$image',
+            } },
+        } },
+    ]);
+    if (cards) {
+        for (const mentor of mentors) mentor.linkedinUrl = mentorLinkedInProfile(mentor);
+    }
+    return mentors;
+}
+
+function loadMentorPhoto(User, id) {
+    const current = activePhotos.get(id);
+    if (current) return current;
+
+    const pending = User.findOne({ _id: id, role: 'mentor' }).select('image').lean().exec()
+        .then(mentor => thumbnail(mentor?.image))
+        .finally(() => activePhotos.delete(id));
+    activePhotos.set(id, pending);
+    return pending;
 }
 
 function portrait(image) {
@@ -40,4 +69,4 @@ async function thumbnail(image) {
     }
 }
 
-module.exports = { mentorCards, thumbnail };
+module.exports = { loadMentorDirectory, loadMentorPhoto, thumbnail };
