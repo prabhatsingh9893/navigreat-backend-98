@@ -2,6 +2,7 @@ const { loadMentorDirectory, loadMentorPhoto } = require('./utils/mentorCards');
 const { mentorLinkedInProfile, normalizeLinkedInProfile } = require('./utils/mentorLinkedIn');
 const { publicMentorBio } = require('./utils/mentorBios');
 const chatHistory = require('./utils/chatHistory');
+const mentorActivity = require('./utils/mentorActivity');
 require('dotenv').config({ override: true }); // 🔐 Secure Variables Load (Force File Override)
 const express = require('express');
 const cors = require('cors');
@@ -709,6 +710,28 @@ app.get('/api/admin/users', verifyToken, async (req, res) => {
         const users = await User.find().select('-password').sort({ createdAt: -1 });
         res.json({ success: true, users });
     } catch (error) { res.status(500).json({ success: false, message: "Server Error" }); }
+});
+
+app.get('/api/admin/mentor-activity/:mentorId?', verifyToken, async (req, res) => {
+    res.set('Cache-Control', 'private, no-store');
+    if (!mongoose.isValidObjectId(req.user.id)) return res.sendStatus(403);
+    try {
+        const admin = await User.exists({ _id: req.user.id, role: 'admin' });
+        if (!admin) return res.sendStatus(403);
+
+        const { mentorId } = req.params;
+        const page = req.query.page ?? '1';
+        if (typeof page !== 'string' || !/^[1-9]\d{0,4}$/.test(page) ||
+            (mentorId && !mongoose.isValidObjectId(mentorId))) {
+            return res.status(400).json({ message: 'Invalid mentor or page.' });
+        }
+        const models = { User, Message, Booking };
+        const activity = await mentorActivity(models, Number(page), mentorId);
+        if (!activity) return res.status(404).json({ message: 'Mentor not found.' });
+        return res.json(activity);
+    } catch {
+        return res.status(500).json({ message: 'Could not load mentor activity.' });
+    }
 });
 
 // 🚧 DEV: SELF VERIFY (For Testing Only)
